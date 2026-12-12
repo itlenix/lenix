@@ -129,7 +129,7 @@ export function Player() {
             {lyricsButton}
             <PlayButton />
           </div>
-          <Timeline />
+          <Timeline className='w-full' />
         </footer>
       ) : (
         <footer
@@ -230,7 +230,7 @@ export function Player() {
                 {trackMenuButton}
                 {lyricsButton}
               </div>
-              <Timeline />
+              <Timeline className='w-full' />
               <PlayerControls />
               <VolumeControls />
             </div>

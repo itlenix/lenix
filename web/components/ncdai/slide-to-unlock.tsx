@@ -67,10 +67,11 @@ export function SlideToUnlock({
   const handleDragEnd = useCallback(() => {
     setIsDragging(false)
 
-    const trackWidth = trackRef.current?.offsetWidth || 0
+    const trackWidth = trackRef.current?.getBoundingClientRect().width || 0
     const maxX = trackWidth - handleWidth
 
-    if (x.get() >= maxX) {
+    // Allow subpixel rounding at the drag boundary on responsive layouts.
+    if (maxX > 0 && x.get() >= maxX - 1) {
       onUnlock?.()
     } else {
       animate(x, 0, { type: "spring", bounce: 0, duration: 0.25 })
