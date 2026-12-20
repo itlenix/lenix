@@ -54,7 +54,7 @@ const report = (racedList: string[], bar: vscode.StatusBarItem) => {
 		.then(action => {
 			if (action === 'Report Issue') {
 				vscode.env.openExternal(
-					vscode.Uri.parse('https://github.com/jonahmr1/commenix/issues/new'),
+					vscode.Uri.parse('https://github.com/itlenix/commenix/issues/new'),
 				)
 				bar.backgroundColor = undefined
 				bar.text = '$(edit-sparkle) Lenix'
