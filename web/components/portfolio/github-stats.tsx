@@ -7,19 +7,20 @@ import { get } from '@/lib/data'
 import { CURRENT_USERNAME } from '@/lib/utils'
 
 dayjs.extend(relativeTime)
-const number = new Intl.NumberFormat('en')
 const languageMetadata: Record<string, { name: string; color?: string }> =
   linguist
+
+const error = (
+	<p className='py-[30px] text-muted-foreground [&_a]:underline'>
+		GitHub statistics are temporarily unavailable.{' '}
+		<a href={`https://github.com/${CURRENT_USERNAME}`}>Visit GitHub</a>
+	</p>
+)
 
 async function GithubStats() {
   const stats = await (await get()).stats().catch(() => null)
   if (!stats?.data) {
-    return (
-      <p className='py-[30px] text-muted-foreground [&_a]:underline'>
-        GitHub statistics are temporarily unavailable.{' '}
-        <a href={`https://github.com/${CURRENT_USERNAME}`}>Visit GitHub</a>
-      </p>
-    )
+    return error
   }
 
   const languages = stats.data.langs
@@ -31,15 +32,11 @@ async function GithubStats() {
         languageMetadata[language.name]?.color ?? 'var(--muted-foreground)',
     }))
 
+	if (!languages.length) return error
+
   return (
     <>
-      {languages.length > 0 ? (
-        <LanguagesChart languages={languages} />
-      ) : (
-        <p className='py-[30px] text-muted-foreground [&_a]:underline'>
-          No language usage recorded yet.
-        </p>
-      )}
+			<LanguagesChart languages={languages} />
       <div className='mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-sm text-muted-foreground'>
         <p>Since 2023</p>
         <p className='min-[801px]:ml-auto'>
