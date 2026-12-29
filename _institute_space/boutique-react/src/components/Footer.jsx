@@ -1,3 +1,3 @@
 export default function Footer() {
-  return <footer>© 2026 Boutique Mme OUADFEL</footer>
+  return <footer className="py-5">© 2026 Boutique Mme OUADFEL</footer>
 }

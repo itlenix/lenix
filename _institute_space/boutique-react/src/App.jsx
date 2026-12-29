@@ -8,9 +8,7 @@ import './style.css'
 
 export default function App() {
   const [panier, setPanier] = useState([])
-
   const [favoris, setFavoris] = useState([])
-
   const [categorie, setCategorie] = useState('')
   const categories = [...new Set(produits.map(product => product.category))]
   const visibles = produits.filter(product => !categorie || product.category === categorie)
@@ -28,9 +26,9 @@ export default function App() {
   return (
     <>
       <Header count={panier.length} />
-      <label>
+      <label className="mb-6 flex items-center gap-3 font-medium">
         Catégorie
-        <select value={categorie} onChange={event => setCategorie(event.target.value)}>
+        <select className="rounded-lg border border-neutral-300 bg-white px-3 py-2" value={categorie} onChange={event => setCategorie(event.target.value)}>
           <option value="">Toutes les catégories</option>
           {categories.map(name => <option key={name}>{name}</option>)}
         </select>
