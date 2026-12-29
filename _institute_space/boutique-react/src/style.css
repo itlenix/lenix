@@ -10,3 +10,4 @@ h2 { font-size: 18px; }
 article p { margin-top: auto; }
 button, select { cursor: pointer; font: inherit; padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: white; }
 button:hover { background: #eee; }
+small { background: #eee; padding: 4px 8px; margin-right: 4px; border-radius: 4px; }
