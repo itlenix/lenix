@@ -1,18 +1,14 @@
-import exemples from './data/exemples'
+import produits from './data/produits'
 import Header from './components/Header'
 import Footer from './components/Footer'
-import ProductCard from './components/ProductCard'
+import ProductList from './components/ProductList'
 import './style.css'
 
 export default function App() {
   return (
     <>
       <Header />
-      <main>
-        <ProductCard product={exemples[0]} />
-        <ProductCard product={exemples[1]} />
-        <ProductCard product={exemples[2]} />
-      </main>
+      <ProductList produits={produits} />
       <Footer />
     </>
   )
