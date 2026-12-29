@@ -11,6 +11,10 @@ export default function App() {
 
   const [favoris, setFavoris] = useState([])
 
+  const [categorie, setCategorie] = useState('')
+  const categories = [...new Set(produits.map(product => product.category))]
+  const visibles = produits.filter(product => !categorie || product.category === categorie)
+
   function toggleFavori(id) {
     setFavoris(favoris.includes(id) ? favoris.filter(item => item !== id) : [...favoris, id])
   }
@@ -24,7 +28,14 @@ export default function App() {
   return (
     <>
       <Header count={panier.length} />
-      <ProductList produits={produits} onAdd={ajouter} favoris={favoris} onFavorite={toggleFavori} />
+      <label>
+        Catégorie
+        <select value={categorie} onChange={event => setCategorie(event.target.value)}>
+          <option value="">Toutes les catégories</option>
+          {categories.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      <ProductList produits={visibles} onAdd={ajouter} favoris={favoris} onFavorite={toggleFavori} />
       <Panier articles={panier} onRemove={id => setPanier(panier.filter(item => item.id !== id))} />
       <Footer />
     </>
