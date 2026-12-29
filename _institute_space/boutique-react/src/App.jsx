@@ -1,3 +1,4 @@
+import Panier from './components/Panier'
 import { useState } from 'react'
 import produits from './data/produits'
 import Header from './components/Header'
@@ -18,6 +19,7 @@ export default function App() {
     <>
       <Header count={panier.length} />
       <ProductList produits={produits} onAdd={ajouter} />
+      <Panier articles={panier} onRemove={id => setPanier(panier.filter(item => item.id !== id))} />
       <Footer />
     </>
   )

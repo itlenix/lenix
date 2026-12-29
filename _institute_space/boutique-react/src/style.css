@@ -11,3 +11,6 @@ article p { margin-top: auto; }
 button, select { cursor: pointer; font: inherit; padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: white; }
 button:hover { background: #eee; }
 small { background: #eee; padding: 4px 8px; margin-right: 4px; border-radius: 4px; }
+section { margin-top: 20px; }
+section div { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #ccc; }
+section strong { display: block; margin-top: 16px; }
