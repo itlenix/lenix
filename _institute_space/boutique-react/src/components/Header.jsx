@@ -1,3 +1,3 @@
-export default function Header() {
-  return <header><strong>Ma boutique</strong><a href="#panier">Panier</a></header>
+export default function Header({ count }) {
+  return <header><strong>Ma boutique</strong><a href="#panier">Panier ({count})</a></header>
 }

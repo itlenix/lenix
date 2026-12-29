@@ -1,6 +1,6 @@
 import { formatPrix } from '../utils/format'
 
-export default function ProductCard({ product }) {
+export default function ProductCard({ product, onAdd }) {
   return (
     <article>
       <img src={product.thumbnail} alt={product.title} />
@@ -10,7 +10,7 @@ export default function ProductCard({ product }) {
         {product.stock < 10 && <small>Stock limité</small>}
       </div>
       <p>{formatPrix(product.price)}</p>
-      <button>Ajouter au panier</button>
+      <button onClick={() => onAdd(product)}>Ajouter au panier</button>
     </article>
   )
 }
