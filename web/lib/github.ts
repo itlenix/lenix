@@ -15,7 +15,7 @@ const VALID_NAMES = [
   'tripplerscripts',
   'lenix',
   'TripplerScripts',
-	'jonahmr1'
+	'jonahmr1',
   CURRENT_USERNAME,
 ]
 
