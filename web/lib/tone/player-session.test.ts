@@ -3,13 +3,14 @@ import { test } from 'node:test'
 import {
   mergePlaylistSessions,
   playerSessionSchema,
+  playerSessionSignature,
   rememberPlaylist,
   type PlayerSession,
 } from './player-session'
 import { removeFromQueue } from './priority-queue'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '@/supabase/types'
-import { savePlayerSession } from './player-session-sync'
+import { readPlayerSession, savePlayerSession } from './player-session-sync'
 
 const tracks = ['one', 'two', 'three'].map(id => ({
   id,
@@ -96,7 +97,7 @@ test('sessions from before this feature still load', () => {
   strictEqual(restored.time, 0)
 })
 
-test('concurrent cloud writes retry and retain both devices’ playlist progress', async () => {
+test('a concurrent write stops stale progress until the device explicitly syncs', async () => {
   let remote = {
     session: { ...a, playlistSessions: rememberPlaylist(a, {}, first) },
     saved_at: first,
@@ -136,8 +137,106 @@ test('concurrent cloud writes retry and retain both devices’ playlist progress
     time: 120,
     playlistSessions: rememberPlaylist({ ...a, time: 120 }, {}, second),
   }
-  await savePlayerSession(client, 'user', updated, false)
+  deepStrictEqual(
+    await savePlayerSession(client, 'user', updated, false, first),
+    {
+      status: 'conflict',
+    }
+  )
+  strictEqual(updates, 1)
+  strictEqual(remote.session.playlistSessions.A.time, 95.5)
+  strictEqual(remote.session.playlistSessions.B.time, 40)
+  const synced = await readPlayerSession(client, 'user')
+  strictEqual(synced?.savedAt, second)
+  const result = await savePlayerSession(
+    client,
+    'user',
+    updated,
+    false,
+    synced!.savedAt
+  )
+  strictEqual(result?.status, 'saved')
   strictEqual(updates, 2)
   strictEqual(remote.session.playlistSessions.A.time, 120)
   strictEqual(remote.session.playlistSessions.B.time, 40)
+})
+
+test('newer phone progress rejects a paused or resumed stale device before any write', async () => {
+  const phone = {
+    ...a,
+    time: 155,
+    playlistSessions: rememberPlaylist({ ...a, time: 155 }, {}, second),
+  }
+  let reads = 0
+  const client = createClient<Database>('https://example.supabase.co', 'test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (_input, init) => {
+        strictEqual(init?.method, 'GET')
+        reads++
+        return Response.json([{ session: phone, saved_at: second }])
+      },
+    },
+  })
+  for (const playing of [false, true]) {
+    deepStrictEqual(
+      await savePlayerSession(client, 'user', a, playing, first),
+      {
+        status: 'conflict',
+      }
+    )
+  }
+  strictEqual(reads, 2)
+  strictEqual(phone.time, 155)
+})
+
+test('a refreshed duration does not save over the paused synced position', () => {
+  strictEqual(
+    playerSessionSignature(a, false),
+    playerSessionSignature({ ...a, duration: 182 }, false)
+  )
+  strictEqual(
+    playerSessionSignature(a, false) ===
+      playerSessionSignature({ ...a, time: 100 }, false),
+    false
+  )
+})
+
+test('database timestamp formatting does not cause a false device conflict', async () => {
+  const client = createClient<Database>('https://example.supabase.co', 'test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (_input, init) => {
+        if (init?.method === 'GET')
+          return Response.json([
+            { session: a, saved_at: '2026-12-30T12:00:00+00:00' },
+          ])
+        strictEqual(init?.method, 'PATCH')
+        return Response.json([{ id: 'user' }])
+      },
+    },
+  })
+  strictEqual(
+    (await savePlayerSession(client, 'user', a, false, first))?.status,
+    'saved'
+  )
+})
+
+test('a simultaneous first save preserves the other device session', async () => {
+  const client = createClient<Database>('https://example.supabase.co', 'test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (_input, init) => {
+        if (init?.method === 'GET') return Response.json([])
+        strictEqual(init?.method, 'POST')
+        return Response.json(
+          { code: '23505', message: 'duplicate key' },
+          { status: 409 }
+        )
+      },
+    },
+  })
+  deepStrictEqual(await savePlayerSession(client, 'user', a, false, null), {
+    status: 'conflict',
+  })
 })

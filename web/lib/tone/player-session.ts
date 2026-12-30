@@ -33,6 +33,25 @@ export const playerSessionSchema = queueSchema.extend({
 export type PlaylistSession = z.infer<typeof playlistSessionSchema>
 export type PlayerSession = z.infer<typeof playerSessionSchema>
 
+export function playerSessionSignature(
+  session: Omit<PlayerSession, 'playlistSessions'>,
+  playing: boolean
+) {
+  // Metadata loading can change duration while a restored player stays paused.
+  return JSON.stringify([
+    session.currentTrack,
+    session.queue,
+    session.nextQueue,
+    session.queueIndex,
+    session.queuePlaylistId,
+    session.queueTiers,
+    session.repeatTrack,
+    session.repeatQueue,
+    session.time,
+    playing,
+  ])
+}
+
 export function mergePlaylistSessions(
   current: Record<string, PlaylistSession>,
   incoming: Record<string, PlaylistSession>

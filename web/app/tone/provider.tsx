@@ -24,11 +24,15 @@ import type { Lyrics } from '@/lib/tone/lyrics'
 import type { SearchTrack } from '@/lib/tone/search-actions'
 import {
   playerSessionSchema,
+  playerSessionSignature,
   rememberPlaylist,
   mergePlaylistSessions,
   type PlaylistSession,
 } from '@/lib/tone/player-session'
-import { savePlayerSession } from '@/lib/tone/player-session-sync'
+import {
+  readPlayerSession,
+  savePlayerSession,
+} from '@/lib/tone/player-session-sync'
 
 const playbackSchema = z.object({
   id: z.string().nullable(),
@@ -40,6 +44,8 @@ const playbackSchema = z.object({
 })
 
 interface AppState {
+  syncRequired: boolean
+  syncAlertOpen: boolean
   lyricsOpen: boolean
   lyricsAutoOpen: boolean
   lyricsNotifyOnFailure: boolean
@@ -105,6 +111,7 @@ const AppContext = createContext<{
   state: AppState
   setState: Dispatch<SetStateAction<AppState>>
   loadPlaylistSession: (id: string) => Promise<PlaylistSession | undefined>
+  syncPlayerSession: () => Promise<void>
 } | null>(null)
 
 export function AppProvider({
@@ -112,6 +119,7 @@ export function AppProvider({
   children,
   userId,
   cloudSession,
+  cloudSavedAt,
   playlists,
   trackTiers,
   spotifyPlaylistUrl,
@@ -119,6 +127,7 @@ export function AppProvider({
   basePath: string
   children: ReactNode
   cloudSession: unknown
+  cloudSavedAt: string | null
   userId: string
   playlists: AppState['playlists']
   trackTiers: AppState['trackTiers']
@@ -129,7 +138,14 @@ export function AppProvider({
   const pending = useRef<(() => void) | null>(null)
   const playlistSessions = useRef<Record<string, PlaylistSession>>({})
   const writes = useRef(Promise.resolve())
+  const savedAt = useRef(
+    cloudSavedAt ? new Date(cloudSavedAt).toISOString() : null
+  )
+  const syncBlocked = useRef(false)
+  const syncEpoch = useRef(0)
   const [state, setState] = useState<AppState>({
+    syncRequired: false,
+    syncAlertOpen: false,
     lyricsOpen: false,
     lyricsAutoOpen: false,
     lyricsNotifyOnFailure: false,
@@ -179,6 +195,22 @@ export function AppProvider({
     playerExpanded: false,
     queueMobileOpen: false,
   })
+  const liveState = useRef(state)
+  liveState.current = state
+
+  const requireSync = useCallback(() => {
+    syncBlocked.current = true
+    syncEpoch.current++
+    pending.current = null
+    liveState.current.player?.pauseVideo()
+    setState(previous => ({
+      ...previous,
+      syncRequired: true,
+      syncAlertOpen: true,
+      pendingPlaylistPlay: null,
+      playback: { ...previous.playback, playing: false },
+    }))
+  }, [])
 
   useEffect(() => {
     let playlistsOpen = true
@@ -288,7 +320,7 @@ export function AppProvider({
   const lastWrite = useRef(0)
   const reportedError = useRef(false)
   useEffect(() => {
-    if (!sidebarsRestored) return
+    if (!sidebarsRestored || syncBlocked.current) return
     const activeSession = {
       currentTrack,
       queue,
@@ -301,10 +333,10 @@ export function AppProvider({
       time,
       duration,
     }
-    const signature = JSON.stringify({
-      session: activeSession,
-      playing: state.playback.playing,
-    })
+    const signature = playerSessionSignature(
+      activeSession,
+      state.playback.playing
+    )
     if (signature === lastSnapshot.current) return
     const first = !lastSnapshot.current
     lastSnapshot.current = signature
@@ -323,19 +355,23 @@ export function AppProvider({
     } catch {}
     if (initialCloud === undefined || !currentTrack) return
     if (first && initialCloud) return
+    const epoch = syncEpoch.current
     const save = () => {
+      if (syncBlocked.current || epoch !== syncEpoch.current) return
       pending.current = null
       lastWrite.current = Date.now()
       writes.current = writes.current
-        .then(() =>
-          savePlayerSession(
+        .then(async () => {
+          if (syncBlocked.current || epoch !== syncEpoch.current) return
+          const result = await savePlayerSession(
             createClient(),
             userId,
             session,
-            state.playback.playing
+            state.playback.playing,
+            savedAt.current
           )
-        )
-        .then(() => {
+          if (result?.status === 'conflict') requireSync()
+          else if (result?.status === 'saved') savedAt.current = result.savedAt
           reportedError.current = false
         })
         .catch(() => {
@@ -368,26 +404,126 @@ export function AppProvider({
     time,
     duration,
     state.playback.playing,
+    state.syncRequired,
+    requireSync,
   ])
+
+  useEffect(() => {
+    if (
+      !sidebarsRestored ||
+      state.playback.playing ||
+      initialCloud === undefined
+    )
+      return
+    let active = true
+    let checking = false
+    const check = async () => {
+      if (
+        document.visibilityState === 'hidden' ||
+        checking ||
+        syncBlocked.current
+      )
+        return
+      checking = true
+      try {
+        await writes.current
+        const expected = savedAt.current
+        const epoch = syncEpoch.current
+        const remote = await readPlayerSession(createClient(), userId)
+        if (
+          active &&
+          !liveState.current.playback.playing &&
+          !syncBlocked.current &&
+          epoch === syncEpoch.current &&
+          expected === savedAt.current &&
+          remote?.session?.currentTrack &&
+          remote.savedAt !== expected
+        )
+          requireSync()
+      } catch {
+        // Retry on the next check. Saves independently verify the cloud revision.
+      } finally {
+        checking = false
+      }
+    }
+    void check()
+    const timer = window.setInterval(check, 5000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [
+    sidebarsRestored,
+    state.playback.playing,
+    initialCloud,
+    userId,
+    requireSync,
+  ])
+
+  const syncPlayerSession = useCallback(async () => {
+    pending.current = null
+    await writes.current
+    const remote = await readPlayerSession(createClient(), userId)
+    if (!remote?.session?.currentTrack)
+      throw new Error('Couldn’t load the latest playback. Try again.')
+    const {
+      playlistSessions: sessions,
+      time,
+      duration,
+      ...session
+    } = remote.session
+    const queueTiers = session.queueTiers ?? liveState.current.trackTiers
+    await liveState.current.player?.cueVideoById({
+      videoId: session.currentTrack!.id,
+      startSeconds: time,
+    })
+    savedAt.current = remote.savedAt
+    playlistSessions.current = sessions
+    lastSnapshot.current = playerSessionSignature(
+      { ...session, queueTiers, time, duration },
+      false
+    )
+    syncEpoch.current++
+    syncBlocked.current = false
+    try {
+      localStorage.setItem(key, JSON.stringify(remote.session))
+    } catch {}
+    setState(previous => ({
+      ...previous,
+      ...session,
+      queueTiers,
+      syncRequired: false,
+      syncAlertOpen: false,
+      pendingPlaylistPlay: null,
+      pendingSearchPlay: null,
+      playback: { ...previous.playback, playing: false, time, duration },
+    }))
+  }, [key, userId])
 
   const loadPlaylistSession = useCallback(
     async (id: string) => {
       pending.current?.()
       await writes.current
-      const { data, error } = await createClient()
-        .from('player')
-        .select('session')
-        .eq('id', userId)
-        .maybeSingle()
-      if (error) throw new Error('Couldn’t load your saved playlist progress.')
-      const remote = playerSessionSchema.safeParse(data?.session).data
+      if (syncBlocked.current) {
+        requireSync()
+        throw new Error('Sync your playback first.')
+      }
+      const remote = await readPlayerSession(createClient(), userId)
+      if ((remote?.savedAt ?? null) !== savedAt.current) {
+        requireSync()
+        throw new Error('Sync your playback first.')
+      }
       playlistSessions.current = mergePlaylistSessions(
         playlistSessions.current,
-        remote?.playlistSessions ?? {}
+        remote?.session?.playlistSessions ?? {}
       )
       return playlistSessions.current[id]
     },
-    [userId]
+    [userId, requireSync]
   )
 
   useEffect(() => {
@@ -463,7 +599,13 @@ export function AppProvider({
 
   return (
     <AppContext.Provider
-      value={{ basePath, state, setState, loadPlaylistSession }}
+      value={{
+        basePath,
+        state,
+        setState,
+        loadPlaylistSession,
+        syncPlayerSession,
+      }}
     >
       <SidebarProvider
         className='h-dvh min-h-0 flex-col'

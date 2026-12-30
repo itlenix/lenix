@@ -24,6 +24,7 @@ import { PlayButton, PlayerControls } from './player-controls'
 import { VolumeControls, Timeline } from './player-sliders'
 import { TrackMenu } from './track-menu'
 import { PocketMode } from './pocket-mode'
+import { PlayerSyncAlert } from './player-sync-alert'
 export function Player() {
   const { state, setState } = useApp()
   const { isMobile } = useSidebar()
@@ -200,6 +201,7 @@ export function Player() {
                 Track details and playback controls.
               </DrawerDescription>
             </DrawerHeader>
+            {state.playerExpanded && <PlayerSyncAlert />}
             <div className='flex min-h-0 flex-1 flex-col justify-center-safe gap-6 overflow-y-auto px-6 pb-8 landscape:grid landscape:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] landscape:content-center landscape:items-center landscape:gap-x-6 landscape:gap-y-2 landscape:pb-3 landscape:[&>:first-child]:row-span-4 landscape:[&>:first-child]:w-[min(100%,52dvh)] landscape:[&>:first-child]:max-w-none landscape:[&>:first-child]:justify-self-center'>
               {track ? (
                 <img

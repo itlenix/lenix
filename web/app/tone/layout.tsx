@@ -13,6 +13,7 @@ import { QueueSidebar } from '@/components/tone/queue-sidebar'
 import { ToneInsetContent } from '@/components/tone/lyrics-view'
 import { YouTubePlayer } from '@/components/tone/youtube-player'
 import { Player } from '@/components/tone/player'
+import { PlayerSyncAlert } from '@/components/tone/player-sync-alert'
 import { SidebarInset } from '@/components/ui/sidebar'
 
 export const metadata: Metadata = {
@@ -103,6 +104,7 @@ export default async function ToneLayout({
       basePath={toneBasePath((await headers()).get('host'))}
       userId={user.id}
       cloudSession={sessionError ? undefined : cloudSession}
+      cloudSavedAt={playerSession?.saved_at ?? null}
       playlists={playlists ?? []}
       trackTiers={trackTiers}
       spotifyPlaylistUrl={savedImport?.playlist_url ?? ''}
@@ -118,6 +120,7 @@ export default async function ToneLayout({
         <PlaylistActionDialog />
         <SidebarInset className='mx-0 min-h-0 min-w-0 overflow-hidden'>
           <AppHeader />
+          <PlayerSyncAlert />
           <ToneInsetContent>{children}</ToneInsetContent>
         </SidebarInset>
         <QueueSidebar />

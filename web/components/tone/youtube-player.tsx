@@ -12,7 +12,7 @@ export function YouTubePlayer() {
   const { currentTrack: track, player } = state
   const failedTracks = useRef(new Set<string>())
   useEffect(() => {
-    if (!player) return
+    if (!player || state.syncRequired) return
     let cancelled = false
     const timer = window.setInterval(async () => {
       try {
@@ -54,6 +54,7 @@ export function YouTubePlayer() {
     state.queuePlaylistId,
     state.queueIndex,
     state.queue,
+    state.syncRequired,
     setState,
   ])
 
@@ -95,6 +96,17 @@ export function YouTubePlayer() {
           setState(previous => ({ ...previous, player: event.target }))
         }}
         onStateChange={event => {
+          if (state.syncRequired) {
+            if (event.data === 1) {
+              event.target.pauseVideo()
+              setState(previous => ({
+                ...previous,
+                syncAlertOpen: true,
+                playback: { ...previous.playback, playing: false },
+              }))
+            }
+            return
+          }
           if (event.data === 1) failedTracks.current.clear()
           if (
             event.data === 1 &&
@@ -129,7 +141,7 @@ export function YouTubePlayer() {
           }))
         }}
         onEnd={event => {
-          if (!track) return
+          if (!track || state.syncRequired) return
           if (state.repeatTrack) {
             event.target.loadVideoById(track.id)
             setState(previous => ({
@@ -148,7 +160,7 @@ export function YouTubePlayer() {
           }))
         }}
         onError={event => {
-          if (!track) return
+          if (!track || state.syncRequired) return
           failedTracks.current.add(track.id)
           const next = advancePriorityQueue(state, failedTracks.current)
           toast.error(
