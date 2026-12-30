@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { markPlaylistPlayed } from '@/lib/tone/playlist-actions'
 import { toast } from 'sonner'
 import type { SearchTrack } from '@/lib/tone/search-actions'
+import type { PlaylistSession } from '@/lib/tone/player-session'
 import { TrackTable } from './track-table'
 import {
   Empty,
@@ -30,8 +31,17 @@ export function PlaylistTracks({
   error?: string
 }) {
   const { playlistId } = useParams<{ playlistId: string }>()
-  const { basePath, state, setState } = useApp()
+  const { basePath, state, setState, loadPlaylistSession } = useApp()
   const playlist = state.playlists.find(playlist => playlist.id === playlistId)
+  const playRequest = useRef(0)
+  const handledPlay = useRef(false)
+  useEffect(
+    () => () => {
+      playRequest.current++
+      handledPlay.current = false
+    },
+    [playlistId]
+  )
 
   useEffect(() => {
     if (error) toast.error(error)
@@ -48,41 +58,96 @@ export function PlaylistTracks({
       .sort((a, b) => tiers[a.id] - tiers[b.id])
   }, [tracks, playlist, tiers])
 
-  const playPlaylist = useCallback(() => {
-    if (!playlist || !visibleTracks.length) return
-    const queueTiers = Object.fromEntries(
-      visibleTracks.map(track => {
-        const key = `${playlist.id}:${track.id}`
-        return [key, state.trackTiers[key] ?? 1]
+  const playPlaylist = useCallback(
+    async (resume = false) => {
+      if (!playlist) return
+      const request = ++playRequest.current
+      if (
+        resume &&
+        state.queuePlaylistId === playlist.id &&
+        state.currentTrack
+      ) {
+        state.player?.playVideo()
+        setState(previous => ({
+          ...previous,
+          pendingPlaylistPlay: null,
+          playback: { ...previous.playback, playing: true },
+        }))
+        return
+      }
+      let saved: PlaylistSession | undefined
+      try {
+        if (resume) saved = await loadPlaylistSession(playlist.id)
+      } catch {
+        if (request !== playRequest.current) return
+        toast.error('Couldn’t load your saved playlist progress. Try again.')
+        setState(previous => ({ ...previous, pendingPlaylistPlay: null }))
+        return
+      }
+      if (request !== playRequest.current) return
+      if (!saved && !visibleTracks.length) {
+        setState(previous => ({ ...previous, pendingPlaylistPlay: null }))
+        return
+      }
+      const queueTiers =
+        saved?.queueTiers ??
+        Object.fromEntries(
+          visibleTracks.map(track => {
+            const key = `${playlist.id}:${track.id}`
+            return [key, state.trackTiers[key] ?? 1]
+          })
+        )
+      const queue =
+        saved?.queue ??
+        createPriorityQueue(visibleTracks, playlist.id, queueTiers)
+      const currentTrack = saved?.currentTrack ?? queue[0]
+      state.player?.loadVideoById({
+        videoId: currentTrack.id,
+        startSeconds: saved?.time ?? 0,
       })
-    )
-    const queue = createPriorityQueue(visibleTracks, playlist.id, queueTiers)
-    state.player?.loadVideoById(queue[0].id)
-    setState(previous => ({
-      ...previous,
-      playlists: [
-        playlist,
-        ...previous.playlists.filter(item => item.id !== playlist.id),
-      ],
-      queue,
-      nextQueue: previous.repeatQueue
-        ? createPriorityQueue(visibleTracks, playlist.id, queueTiers)
-        : [],
-      queueIndex: 0,
-      queuePlaylistId: playlist.id,
-      queueTiers,
-      currentTrack: queue[0],
-      pendingSearchPlay: null,
-      pendingPlaylistPlay: null,
-    }))
-    void markPlaylistPlayed(playlist.id)
-      .then(saved => {
-        if (!saved) toast.error('Couldn’t sync the playlist order.')
-      })
-      .catch(() => toast.error('Couldn’t sync the playlist order.'))
-  }, [playlist, visibleTracks, state.player, state.trackTiers, setState])
+      setState(previous => ({
+        ...previous,
+        playlists: [
+          playlist,
+          ...previous.playlists.filter(item => item.id !== playlist.id),
+        ],
+        queue,
+        nextQueue: previous.repeatQueue
+          ? saved?.nextQueue.length
+            ? saved.nextQueue
+            : createPriorityQueue(queue, playlist.id, queueTiers)
+          : [],
+        queueIndex: saved?.queueIndex ?? 0,
+        queuePlaylistId: playlist.id,
+        queueTiers,
+        currentTrack,
+        playback: {
+          ...previous.playback,
+          playing: true,
+          time: saved?.time ?? 0,
+          duration: saved?.duration ?? 0,
+        },
+        pendingSearchPlay: null,
+        pendingPlaylistPlay: null,
+      }))
+      void markPlaylistPlayed(playlist.id)
+        .then(saved => {
+          if (!saved) toast.error('Couldn’t sync the playlist order.')
+        })
+        .catch(() => toast.error('Couldn’t sync the playlist order.'))
+    },
+    [
+      playlist,
+      visibleTracks,
+      state.player,
+      state.trackTiers,
+      state.queuePlaylistId,
+      state.currentTrack,
+      setState,
+      loadPlaylistSession,
+    ]
+  )
 
-  const handledPlay = useRef(false)
   useEffect(() => {
     if (state.pendingPlaylistPlay !== playlistId) {
       handledPlay.current = false
@@ -90,11 +155,11 @@ export function PlaylistTracks({
     }
     if (handledPlay.current) return
     handledPlay.current = true
-    if (error || !visibleTracks.length) {
+    if (error) {
       setState(previous => ({ ...previous, pendingPlaylistPlay: null }))
       return
     }
-    playPlaylist()
+    void playPlaylist(true)
   }, [
     state.pendingPlaylistPlay,
     playlistId,
@@ -123,7 +188,7 @@ export function PlaylistTracks({
           size='icon-lg'
           aria-label='Play playlist'
           disabled={!visibleTracks.length}
-          onClick={playPlaylist}
+          onClick={() => void playPlaylist()}
         >
           <PlayIcon className='size-1/2' weight='fill' />
         </Button>

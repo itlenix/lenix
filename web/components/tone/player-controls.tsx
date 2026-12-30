@@ -99,6 +99,7 @@ export function PlayerControls() {
             ...previous,
             queueIndex: previousIndex,
             currentTrack: previousTrack,
+            playback: { ...previous.playback, time: 0, duration: 0 },
             pendingSearchPlay: null,
           }))
         }}
@@ -145,7 +146,11 @@ export function PlayerControls() {
           const next = advancePriorityQueue(state)
           if (!next) return
           player?.loadVideoById(next.currentTrack.id)
-          setState(previous => ({ ...previous, ...next }))
+          setState(previous => ({
+            ...previous,
+            ...next,
+            playback: { ...previous.playback, time: 0, duration: 0 },
+          }))
         }}
       >
         <SkipForwardIcon weight='fill' />

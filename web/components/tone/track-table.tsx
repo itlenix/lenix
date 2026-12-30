@@ -185,6 +185,7 @@ export function TrackTable({
                 setState(previous => ({
                   ...previous,
                   currentTrack: track,
+                  playback: { ...previous.playback, time: 0, duration: 0 },
                   pendingSearchPlay: recordSearchPlay ? track.id : null,
                 }))
               }

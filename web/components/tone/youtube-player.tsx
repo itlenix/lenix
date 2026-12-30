@@ -10,7 +10,6 @@ import { saveHistory } from '@/lib/tone/history-actions'
 export function YouTubePlayer() {
   const { state, setState } = useApp()
   const { currentTrack: track, player } = state
-  const restoredTrack = useRef(track)
   const failedTracks = useRef(new Set<string>())
   useEffect(() => {
     if (!player) return
@@ -33,7 +32,7 @@ export function YouTubePlayer() {
             playback: {
               ...previous.playback,
               time:
-                playerState === 5 || playerState === -1
+                playerState !== 1 && playerState !== 2 && playerState !== 0
                   ? previous.playback.time
                   : (time ?? previous.playback.time),
               duration: duration || previous.playback.duration,
@@ -49,7 +48,14 @@ export function YouTubePlayer() {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [player, setState])
+  }, [
+    player,
+    track?.id,
+    state.queuePlaylistId,
+    state.queueIndex,
+    state.queue,
+    setState,
+  ])
 
   return (
     <div
@@ -72,12 +78,16 @@ export function YouTubePlayer() {
           },
         }}
         onReady={event => {
-          if (track && track.id === restoredTrack.current?.id)
+          if (track && !state.playback.playing)
             event.target.cueVideoById({
               videoId: track.id,
               startSeconds: state.playback.time,
             })
-          else if (track) event.target.loadVideoById(track.id)
+          else if (track)
+            event.target.loadVideoById({
+              videoId: track.id,
+              startSeconds: state.playback.time,
+            })
           event.target.setVolume(state.playback.volume)
           if (state.playback.muted) event.target.mute()
           else event.target.unMute()
@@ -122,12 +132,20 @@ export function YouTubePlayer() {
           if (!track) return
           if (state.repeatTrack) {
             event.target.loadVideoById(track.id)
+            setState(previous => ({
+              ...previous,
+              playback: { ...previous.playback, time: 0 },
+            }))
             return
           }
           const next = advancePriorityQueue(state)
           if (!next) return
           event.target.loadVideoById(next.currentTrack.id)
-          setState(previous => ({ ...previous, ...next }))
+          setState(previous => ({
+            ...previous,
+            ...next,
+            playback: { ...previous.playback, time: 0, duration: 0 },
+          }))
         }}
         onError={event => {
           if (!track) return
@@ -140,7 +158,11 @@ export function YouTubePlayer() {
           )
           if (next) {
             event.target.loadVideoById(next.currentTrack.id)
-            setState(previous => ({ ...previous, ...next }))
+            setState(previous => ({
+              ...previous,
+              ...next,
+              playback: { ...previous.playback, time: 0, duration: 0 },
+            }))
           } else {
             event.target.stopVideo()
             setState(previous => ({

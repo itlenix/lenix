@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   useRef,
+  useCallback,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -21,23 +22,14 @@ import type { YouTubePlayer } from 'react-youtube'
 import type { PriorityTier } from '@/lib/tone/priority-queue'
 import type { Lyrics } from '@/lib/tone/lyrics'
 import type { SearchTrack } from '@/lib/tone/search-actions'
+import {
+  playerSessionSchema,
+  rememberPlaylist,
+  mergePlaylistSessions,
+  type PlaylistSession,
+} from '@/lib/tone/player-session'
+import { savePlayerSession } from '@/lib/tone/player-session-sync'
 
-const track = z.object({
-  id: z.string(),
-  title: z.string(),
-  channel: z.string(),
-  duration: z.string(),
-})
-const sessionSchema = z.object({
-  currentTrack: track.nullable(),
-  queue: z.array(track),
-  nextQueue: z.array(track),
-  queueIndex: z.int(),
-  queuePlaylistId: z.string().nullable(),
-  queueTiers: z.record(z.string(), z.number()).optional(),
-  repeatTrack: z.boolean(),
-  repeatQueue: z.boolean(),
-})
 const playbackSchema = z.object({
   id: z.string().nullable(),
   time: z.number().nonnegative(),
@@ -112,6 +104,7 @@ const AppContext = createContext<{
   basePath: string
   state: AppState
   setState: Dispatch<SetStateAction<AppState>>
+  loadPlaylistSession: (id: string) => Promise<PlaylistSession | undefined>
 } | null>(null)
 
 export function AppProvider({
@@ -134,6 +127,8 @@ export function AppProvider({
   const key = `tone.player.${userId}`
   const initialCloud = useRef(cloudSession).current
   const pending = useRef<(() => void) | null>(null)
+  const playlistSessions = useRef<Record<string, PlaylistSession>>({})
+  const writes = useRef(Promise.resolve())
   const [state, setState] = useState<AppState>({
     lyricsOpen: false,
     lyricsAutoOpen: false,
@@ -196,24 +191,36 @@ export function AppProvider({
         storage.get<Record<string, boolean>, string>('tone.queueOpen') !==
         'false'
     } catch {}
-    let session: z.infer<typeof sessionSchema> | undefined,
+    let session: z.infer<typeof playerSessionSchema> | undefined,
       playback: z.infer<typeof playbackSchema> | undefined
     try {
-      session = sessionSchema.safeParse(
+      session = playerSessionSchema.safeParse(
         JSON.parse(localStorage.getItem(key) ?? 'null')
       ).data
       playback = playbackSchema.safeParse(
         JSON.parse(localStorage.getItem(key + '.playback') ?? 'null')
       ).data
     } catch {}
-    const remote = sessionSchema
-      .extend({ time: z.number(), duration: z.number() })
-      .safeParse(initialCloud).data
+    const remote = playerSessionSchema.safeParse(initialCloud).data
+    playlistSessions.current = mergePlaylistSessions(
+      session?.playlistSessions ?? {},
+      remote?.playlistSessions ?? {}
+    )
+    const restored = remote ?? session
+    if (
+      restored?.queuePlaylistId &&
+      !playlistSessions.current[restored.queuePlaylistId]
+    )
+      playlistSessions.current = rememberPlaylist(
+        restored,
+        playlistSessions.current,
+        new Date(0).toISOString()
+      )
     if (initialCloud === undefined)
       toast.error('Couldn’t load your synced player session.')
     const saved = playback
     const position =
-      remote ?? (saved?.id === session?.currentTrack?.id ? saved : undefined)
+      remote ?? (saved?.id === session?.currentTrack?.id ? saved : session)
     setState(previous => ({
       ...previous,
       ...(remote ?? session),
@@ -276,43 +283,13 @@ export function AppProvider({
     repeatQueue,
     sidebarsRestored,
   } = state
-  useEffect(() => {
-    if (!sidebarsRestored) return
-    try {
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          currentTrack,
-          queue,
-          nextQueue,
-          queueIndex,
-          queuePlaylistId,
-          queueTiers,
-          repeatTrack,
-          repeatQueue,
-        })
-      )
-    } catch {}
-  }, [
-    key,
-    sidebarsRestored,
-    currentTrack,
-    queue,
-    nextQueue,
-    queueIndex,
-    queuePlaylistId,
-    queueTiers,
-    repeatTrack,
-    repeatQueue,
-  ])
-
   const { time, duration, volume, muted, rate } = state.playback
   const lastSnapshot = useRef('')
   const lastWrite = useRef(0)
   const reportedError = useRef(false)
   useEffect(() => {
-    if (!sidebarsRestored || initialCloud === undefined || !currentTrack) return
-    const session = {
+    if (!sidebarsRestored) return
+    const activeSession = {
       currentTrack,
       queue,
       nextQueue,
@@ -325,31 +302,46 @@ export function AppProvider({
       duration,
     }
     const signature = JSON.stringify({
-      session,
+      session: activeSession,
       playing: state.playback.playing,
     })
     if (signature === lastSnapshot.current) return
     const first = !lastSnapshot.current
     lastSnapshot.current = signature
+    if (!first || !initialCloud)
+      playlistSessions.current = rememberPlaylist(
+        activeSession,
+        playlistSessions.current,
+        new Date().toISOString()
+      )
+    const session = {
+      ...activeSession,
+      playlistSessions: playlistSessions.current,
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify(session))
+    } catch {}
+    if (initialCloud === undefined || !currentTrack) return
     if (first && initialCloud) return
-    const saved_at = new Date().toISOString()
     const save = () => {
       pending.current = null
       lastWrite.current = Date.now()
-      void createClient()
-        .from('player')
-        .upsert({
-          id: userId,
-          video_id: currentTrack.id,
-          time: Math.floor(time),
-          playing: state.playback.playing,
-          session,
-          saved_at,
+      writes.current = writes.current
+        .then(() =>
+          savePlayerSession(
+            createClient(),
+            userId,
+            session,
+            state.playback.playing
+          )
+        )
+        .then(() => {
+          reportedError.current = false
         })
-        .then(({ error }) => {
-          if (error && !reportedError.current)
+        .catch(() => {
+          if (!reportedError.current)
             toast.error('Couldn’t sync your player session.')
-          reportedError.current = Boolean(error)
+          reportedError.current = true
         })
     }
     pending.current = save
@@ -362,6 +354,7 @@ export function AppProvider({
     return () => window.clearTimeout(timer)
   }, [
     sidebarsRestored,
+    key,
     initialCloud,
     userId,
     currentTrack,
@@ -376,6 +369,26 @@ export function AppProvider({
     duration,
     state.playback.playing,
   ])
+
+  const loadPlaylistSession = useCallback(
+    async (id: string) => {
+      pending.current?.()
+      await writes.current
+      const { data, error } = await createClient()
+        .from('player')
+        .select('session')
+        .eq('id', userId)
+        .maybeSingle()
+      if (error) throw new Error('Couldn’t load your saved playlist progress.')
+      const remote = playerSessionSchema.safeParse(data?.session).data
+      playlistSessions.current = mergePlaylistSessions(
+        playlistSessions.current,
+        remote?.playlistSessions ?? {}
+      )
+      return playlistSessions.current[id]
+    },
+    [userId]
+  )
 
   useEffect(() => {
     const flush = () => pending.current?.()
@@ -449,7 +462,9 @@ export function AppProvider({
   if (!state.sidebarsRestored) return null
 
   return (
-    <AppContext.Provider value={{ basePath, state, setState }}>
+    <AppContext.Provider
+      value={{ basePath, state, setState, loadPlaylistSession }}
+    >
       <SidebarProvider
         className='h-dvh min-h-0 flex-col'
         keyboardShortcut={null}

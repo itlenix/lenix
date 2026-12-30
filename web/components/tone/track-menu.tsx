@@ -118,6 +118,20 @@ export function TrackMenu({
     <Menu>
       <MenuTrigger asChild>{children}</MenuTrigger>
       <MenuContent className='w-max'>
+        <MenuItem
+          onSelect={() =>
+            setState(previous => ({
+              ...previous,
+              queue: [
+                ...previous.queue.slice(0, previous.queueIndex + 1),
+                ...tracks,
+                ...previous.queue.slice(previous.queueIndex + 1),
+              ],
+            }))
+          }
+        >
+          Add to queue
+        </MenuItem>
         <MenuSub>
           <MenuSubTrigger>Add to playlist</MenuSubTrigger>
           <MenuSubContent>
