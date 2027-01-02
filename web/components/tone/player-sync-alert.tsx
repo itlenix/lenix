@@ -37,6 +37,7 @@ export function PlayerSyncAlert() {
         </AlertDialogHeader>
         {error && <p role='alert'>{error}</p>}
         <AlertDialogFooter>
+					<AlertDialogCancel>Dismiss</AlertDialogCancel>
           <AlertDialogAction
             disabled={syncing}
             onClick={async event => {
