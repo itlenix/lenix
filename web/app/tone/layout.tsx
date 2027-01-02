@@ -120,13 +120,13 @@ export default async function ToneLayout({
         <PlaylistActionDialog />
         <SidebarInset className='mx-0 min-h-0 min-w-0 overflow-hidden'>
           <AppHeader />
-          <PlayerSyncAlert />
           <ToneInsetContent>{children}</ToneInsetContent>
         </SidebarInset>
         <QueueSidebar />
       </div>
       <YouTubePlayer />
       <Player />
+      <PlayerSyncAlert />
     </AppProvider>
   )
 }
