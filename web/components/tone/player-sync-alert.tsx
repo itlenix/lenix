@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { XIcon } from '@phosphor-icons/react'
 import { useApp } from '@/app/tone/provider'
 import {
   AlertDialog,
@@ -26,7 +27,15 @@ export function PlayerSyncAlert() {
       }}
     >
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogCancel
+          variant='ghost'
+          size='icon-sm'
+          className='absolute end-2 top-2'
+          aria-label='Dismiss playback alert'
+        >
+          <XIcon />
+        </AlertDialogCancel>
+        <AlertDialogHeader className='pe-6'>
           <AlertDialogTitle>
             Playback updated on another device
           </AlertDialogTitle>
